@@ -97,10 +97,15 @@ jobs:
           node-version: "22.x"
       - name: Install isolated Chromium
         run: bunx playwright install --with-deps chromium
+      # Pushes to main compare with the last release, not the previous commit. Otherwise a
+      # rejected slowdown would become the next push's base and be released unnoticed.
       - name: Compare base and candidate on this runner
         env:
-          BENCH_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: bun run bench:ci
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BENCH_BASE_REF="${PULL_REQUEST_BASE:-$(git describe --tags --abbrev=0 --match 'v*')}"
+          export BENCH_BASE_REF
+          bun run bench:ci
       - name: Upload raw measurements and comparison
         if: always()
         uses: actions/upload-artifact@v4

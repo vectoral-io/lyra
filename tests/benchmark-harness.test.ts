@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { PROTOCOL, REQUIRED_SCENARIOS, blocks, compare, median, medianInterval, type GateReport, type BenchmarkRun, type Measurement } from './bench/protocol';
 import { CHANGE_GATE } from './bench/policy';
 import { renderGateReport } from './bench/report';
+import { createScenarios } from './bench/workloads';
 import { performanceReport } from './harness/performance-report';
 
 const QUERY = '100k / single facet';
@@ -140,6 +141,45 @@ describe('performance gate policy', () => {
     }
   });
 
+});
+
+describe('saved report check', () => {
+  it('refuses a report path that its own summary would overwrite', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'lyra-gate-path-'));
+    try {
+      const path = join(directory, 'evidence.md');
+      writeFileSync(path, 'evidence');
+      const result = spawnSync('bun', [resolve('tests/bench/check-benchmarks.ts')], { env: { ...process.env, BENCH_REPORT: path }, encoding: 'utf8', timeout: 10_000 });
+      expect(result.status).toBe(1);
+      expect(readFileSync(path, 'utf8')).toBe('evidence');
+    }
+    finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('workload correctness checks', () => {
+  it('rejects array operations with wrong values and queries that skip projection', async() => {
+    const engine = await import('../src');
+    const arrays = await import('../src/utils/array-operations');
+    function corrupt<A extends unknown[]>(operation: (...args: A) => number) {
+      return (...args: A) => {
+        const count = operation(...args);
+        (args.at(-1) as Uint32Array)[1]++;
+        return count;
+      };
+    }
+    const scenarios = await createScenarios(engine, { ...arrays,
+      intersectSorted: corrupt(arrays.intersectSorted), mergeUnionSorted: corrupt(arrays.mergeUnionSorted) } as typeof arrays);
+    for (const scenario of scenarios.filter(({ name }) => name.startsWith('micro'))) {
+      expect(() => scenario.verify(scenario.run()), scenario.name).toThrow(/wrong values/);
+    }
+    const projection = scenarios.find(({ name }) => name === '100k / columnar projection')!;
+    const result = projection.run() as { items: object[] };
+    expect(() => projection.verify(result)).not.toThrow();
+    expect(() => projection.verify({ ...result, items: result.items.map((row) => ({ ...row, status: 'open' })) })).toThrow();
+  });
 });
 
 describe('per-change gate', () => {

@@ -51,6 +51,7 @@ export async function createScenarios(
         const result = raw as LyraResult<Ticket>;
         assert.equal(result.total, expected.length, `${name}: total`);
         assert.deepEqual(result.items.map((row) => row.id), selected.map((row) => row.id), `${name}: IDs`);
+        if (query.select) assert.deepEqual(result.items.map((row) => Object.keys(row).sort()), result.items.map(() => [...query.select!].sort()), `${name}: projected fields`);
         if (query.includeFacetCounts) {
           for (const field of ['status', 'priority', 'customerId', 'tags'] as const) {
             const counts = new Map<string, number>();
@@ -138,10 +139,14 @@ export async function createScenarios(
   const right = Uint32Array.from({ length: 50_000 }, (_unused, index) => index + 25_000);
   const tiny = Uint32Array.from({ length: 100 }, (_unused, index) => index * 500);
   const output = new Uint32Array(100_000);
+  function verifyOutput(count: unknown, length: number, valueAt: (index: number) => number) {
+    assert.equal(count, length);
+    assert(output.subarray(0, length).every((value, index) => value === valueAt(index)), 'Array operation returned wrong values');
+  }
   scenarios.push(
-    { name: 'micro / intersect balanced', run: () => arrays.intersectSorted(left, right, output), verify: (raw) => assert.equal(raw, 25_000) },
-    { name: 'micro / intersect skewed', run: () => arrays.intersectSorted(tiny, left, output), verify: (raw) => assert.equal(raw, 100) },
-    { name: 'micro / union', run: () => arrays.mergeUnionSorted([left, right], output), verify: (raw) => assert.equal(raw, 75_000) },
+    { name: 'micro / intersect balanced', run: () => arrays.intersectSorted(left, right, output), verify: (raw) => verifyOutput(raw, 25_000, (index) => index + 25_000) },
+    { name: 'micro / intersect skewed', run: () => arrays.intersectSorted(tiny, left, output), verify: (raw) => verifyOutput(raw, 100, (index) => index * 500) },
+    { name: 'micro / union', run: () => arrays.mergeUnionSorted([left, right], output), verify: (raw) => verifyOutput(raw, 75_000, (index) => index) },
   );
   return scenarios;
 }

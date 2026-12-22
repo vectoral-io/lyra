@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync, rmSync, appendFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, renameSync, appendFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepare } from './prepare';
@@ -18,12 +18,11 @@ for (const [value, minimum] of [[rounds, PROTOCOL.rounds], [memoryRounds, RESOUR
 }
 if (process.env.BENCH_FILTER || process.env.BENCH_RUNTIME) throw new Error('Required performance gates cannot filter workloads or runtimes');
 const directory = resolve(root, '.benchmarks'); mkdirSync(directory, { recursive: true });
-const path = join(directory, 'comparison.json');
+// Work in progress stays separate so an interrupted run never costs the last complete report.
+const path = join(directory, 'comparison.json'); const partialPath = join(directory, 'comparison.partial.json');
 const extend = process.env.BENCH_EXTEND === '1';
 const existing = extend && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as PerformanceReport : undefined;
 if (extend && !existing) throw new Error('No previous comprehensive evidence to extend');
-rmSync(join(directory, 'comparison.md'), { force: true });
-if (!extend) rmSync(path, { force: true });
 const prepared = await prepare(root, baseRef);
 try {
   function empty(): RuntimeResults {
@@ -43,7 +42,7 @@ try {
     report.plannedTimingPairs = rounds; report.plannedMemoryPairs = memoryRounds; report.status = 'running';
   }
   function save() {
-    writeFileSync(path, JSON.stringify(report, null, 2)); 
+    writeFileSync(partialPath, JSON.stringify(report, null, 2)); 
   }
   save();
   if (!existing) for (const side of ['base', 'candidate'] as const) report.artifacts[side] = await artifacts(prepared[side], prepared.libraryBytes(side));
@@ -69,7 +68,8 @@ try {
     }
   }
   prepared.assertUnchanged(); report.status = 'complete'; save();
-  const summary = renderPerformanceReport(report);
+  const summary = renderPerformanceReport(report); // Throws on invalid evidence, before anything is replaced.
+  renameSync(partialPath, path);
   writeFileSync(join(directory, 'comparison.md'), summary);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   const results = comparePerformance(report);

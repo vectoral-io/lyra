@@ -29,7 +29,7 @@ Browser probes launch their own headless browser and temporary profile, never an
 | `bun run verify:full` | Correctness checks and the full performance gate |
 | `bun run bench:gate` | Short gate: compare uncommitted source against `HEAD` on this machine |
 | `bun run bench:full` | Full gate: the same comparison across every runtime and resource |
-| `BENCH_BASE_REF=origin/main bun run bench:gate` | Compare committed branch work against its actual base |
+| `BENCH_BASE_REF=$(git merge-base HEAD origin/main) bun run bench:gate` | Compare committed branch work against the commit it branched from |
 | `BENCH_EXTEND=1 BENCH_ROUNDS=25 BENCH_MEMORY_ROUNDS=15 bun run bench:full` | Extend a complete full report with a fixed larger plan, preserving every existing pair |
 | `bun run bench:run` | Informational single-revision Bun measurement |
 | `bun run bench:quick` | Informational selected workloads, never a gate |
@@ -39,10 +39,12 @@ Browser probes launch their own headless browser and temporary profile, never an
 Identify the comparison commit before changing source.
 The gate archives that commit's source and copies the current source into immutable temporary directories, then drives both with the same current harness and fixtures.
 It works when the base predates the harness, does not fetch or switch branches, and never automatically accepts a baseline.
-CI's short gate compares against the pull request base commit or previous main commit on the same runner.
+CI's short gate compares a pull request against its base commit, and a push to main against the last release.
+Using the last release means a rejected slowdown keeps failing until it is fixed, instead of becoming the next push's base.
 The nightly run compares against the newest release whose `src` differs, because the latest tag is usually the current commit.
 Small slowdowns spread over several releases can still add up unnoticed, so pass an older release as the base when starting the full run by hand to check for that.
 Historical checked-in timing files are not used for decisions.
+The full gate's memory cases share bundles serialized by the current source, so it fails if the comparison commit cannot read that format.
 
 ## What is measured
 
@@ -87,6 +89,7 @@ Resource excess also supports zero retained-memory baselines without dividing by
 
 Run on a quiet machine without concurrent builds or tests.
 `BENCH_EXTEND=1` accepts only complete, internally valid evidence with identical source, harness, compiler, and runtime environments.
+A run in progress is saved to `.benchmarks/comparison.partial.json` and replaces `comparison.json` only once complete and valid, so an interrupted run or extension leaves the last complete report usable.
 A partial report cannot be extended or treated as a pass.
 Both planned counts must remain unchanged or increase, and at least one must increase.
 
@@ -142,7 +145,7 @@ Native peak resident memory includes runtime and required input preparation, so 
 
 The short gate writes its raw samples to `.benchmarks/gate.json` and its summary to `.benchmarks/gate.md`, leaving any full report in place.
 For the full gate, `.benchmarks/comparison.json` retains all raw samples, counts, capabilities, counter self-tests, memory phases, source and harness hashes, revisions, environment, compiler, and the exact measurement plan.
-Its status stays `running` until every required pair finishes.
+It always holds the last complete report; one still in progress has the status `running` and lives in `comparison.partial.json`.
 `.benchmarks/comparison.md` contains the complete comparison and profiling diagnostics, also sent to the CI job summary.
 CI uploads evidence even after failures.
 Missing runtimes, workloads, metrics, pairs, changed provenance, unsupported zero values, malformed counters, and filtered gate runs fail closed.
