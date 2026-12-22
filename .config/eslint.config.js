@@ -129,4 +129,8 @@ export default [
       '@typescript-eslint/prefer-readonly': ['warn'],
     },
   },
+  {
+    files: ['tests/bench/**/*.ts', 'tests/harness/**/*.ts', 'tests/benchmark-harness.test.ts', 'tests/performance-resources.test.ts'],
+    languageOptions: { parser: typescriptParser },
+  },
 ];

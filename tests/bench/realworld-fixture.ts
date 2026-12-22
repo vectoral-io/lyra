@@ -45,7 +45,7 @@ const STEP_CATALOG = [
 const STATUSES = ['COMPLETE', 'IN_PROGRESS', 'NOT_STARTED'] as const;
 type Status = typeof STATUSES[number];
 
-export interface WorkItem {
+export interface WorkItem extends Record<string, unknown> {
   id: number;
   uid: string;
   group_id: number;
@@ -71,10 +71,10 @@ function makePrng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6D2B79F5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    let mixed = state;
+    mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -127,10 +127,10 @@ export function generateWorkItems(options: FixtureOptions = {}): WorkItem[] {
     const completed: string[] = [];
     const pending: string[] = [];
     const steps: WorkItem['steps'] = {};
-    for (let s = 0; s < stepOrder.length; s++) {
-      const def = stepOrder[s];
+    for (let stepIndex = 0; stepIndex < stepOrder.length; stepIndex++) {
+      const def = stepOrder[stepIndex];
       const stepDone = status === 'COMPLETE'
-        || (status === 'IN_PROGRESS' && s < stepOrder.length / 2);
+        || (status === 'IN_PROGRESS' && stepIndex < stepOrder.length / 2);
       steps[def.id] = {
         name: def.name,
         weight: Math.round(rng() * 100 * 100) / 100,

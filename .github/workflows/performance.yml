@@ -1,0 +1,65 @@
+name: Full performance
+
+# The complete Bun, Node, and Chromium comparison takes over an hour, so it runs
+# nightly here. Every change runs the short gate in ci.yml instead. This is a
+# separate workflow so a push to main cannot cancel it through ci.yml's concurrency group.
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit, tag, or branch to compare against (default is the newest release with different source)
+        required: false
+
+concurrency:
+  group: full-performance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    name: Full performance gate
+    timeout-minutes: 300
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Releases are tagged on almost every push to main, so the latest tag is
+      # usually this commit. Comparing with it would compare the code to itself.
+      - name: Choose the comparison commit
+        env:
+          REQUESTED: ${{ inputs.base }}
+        run: |
+          base="$REQUESTED"
+          if [ -z "$base" ]; then
+            for tag in $(git tag --list 'v*' --merged HEAD --sort=-v:refname); do
+              if ! git diff --quiet "$tag" HEAD -- src; then base="$tag"; break; fi
+            done
+          fi
+          test -n "$base" || { echo "No release with different source to compare against"; exit 1; }
+          git rev-parse --verify "$base^{commit}"
+          echo "BENCH_BASE_REF=$base" >> "$GITHUB_ENV"
+      - uses: oven-sh/setup-bun@v1
+        with:
+          bun-version: "1.3.6"
+      - run: bun install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - name: Install isolated Chromium
+        run: bunx playwright install --with-deps chromium
+      - name: Compare every runtime and resource on this runner
+        run: bun run bench:full
+      - name: Upload raw measurements and comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-performance
+          path: .benchmarks
+          include-hidden-files: true
+          if-no-files-found: error

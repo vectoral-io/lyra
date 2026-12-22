@@ -8,10 +8,12 @@ const json = bundle.toJSON();
 const wire = JSON.stringify(json);
 const bin = bundle.serialize('binary');
 
-const fmt = (n: number) => `${(n / 1024 / 1024).toFixed(2)} MB (${n.toLocaleString()} bytes)`;
+function fmt(byteCount: number) {
+  return `${(byteCount / 1024 / 1024).toFixed(2)} MB (${byteCount.toLocaleString()} bytes)`;
+}
 // eslint-disable-next-line no-console
-console.log('v3.1 JSON wire size :', fmt(wire.length));
+console.log('v3.1 JSON wire size :', fmt(new TextEncoder().encode(wire).byteLength));
 // eslint-disable-next-line no-console
 console.log('v4 binary size      :', fmt(bin.byteLength));
 // eslint-disable-next-line no-console
-console.log('binary / json ratio :', `${((bin.byteLength / wire.length) * 100).toFixed(1)}%`);
+console.log('binary / json ratio :', `${((bin.byteLength / new TextEncoder().encode(wire).byteLength) * 100).toFixed(1)}%`);

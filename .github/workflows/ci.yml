@@ -78,32 +78,46 @@ jobs:
         run: bun run test:ci
 
   benchmark:
-    name: Benchmarks
+    # Wall time in Chromium only. The full comparison runs nightly in performance.yml.
+    name: Performance gate
     needs: [lint, typecheck, test]
-    # Full benchmark suite is slow and machine-variable; run it post-merge on
-    # main (the canonical baseline environment), not as a per-PR gate.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v1
-      - name: Cache dependencies
-        uses: actions/cache@v4
         with:
-          path: |
-            node_modules
-            ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          bun-version: "1.3.6"
       - run: bun install --frozen-lockfile
-      - name: Run benchmarks
-        run: bun run bench:ci
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - name: Install isolated Chromium
+        run: bunx playwright install --with-deps chromium
+      # Pushes to main compare with the last release, not the previous commit. Otherwise a
+      # rejected slowdown would become the next push's base and be released unnoticed.
+      - name: Compare base and candidate on this runner
+        env:
+          PULL_REQUEST_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          BENCH_BASE_REF="${PULL_REQUEST_BASE:-$(git describe --tags --abbrev=0 --match 'v*')}"
+          export BENCH_BASE_REF
+          bun run bench:ci
+      - name: Upload raw measurements and comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmarks
+          path: .benchmarks
+          include-hidden-files: true
+          if-no-files-found: error
 
   release:
     name: Create release
-    needs: [lint, typecheck, test]
+    needs: [lint, typecheck, test, benchmark]
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
