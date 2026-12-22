@@ -20,10 +20,10 @@ const ITEM_COUNT = Number(process.env.REALWORLD_BENCH_ITEMS ?? 100_000);
 const SEED = Number(process.env.REALWORLD_BENCH_SEED ?? 1);
 const COLD_RUNS = Number(process.env.REALWORLD_BENCH_RUNS ?? 5);
 
-function fmtBytes(n: number): string {
-  if (n > 1024 * 1024) return `${(n / 1024 / 1024).toFixed(2)} MB`;
-  if (n > 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${n} B`;
+function fmtBytes(byteCount: number): string {
+  if (byteCount > 1024 * 1024) return `${(byteCount / 1024 / 1024).toFixed(2)} MB`;
+  if (byteCount > 1024) return `${(byteCount / 1024).toFixed(1)} KB`;
+  return `${byteCount} B`;
 }
 
 async function main(): Promise<void> {
@@ -72,38 +72,38 @@ async function main(): Promise<void> {
 
   const v3Times: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     const parsed = JSON.parse(wire.toString('utf-8'));
     const fresh = LyraBundle.load<WorkItem>(parsed);
     fresh.query(sampleQuery);
-    v3Times.push(performance.now() - t);
+    v3Times.push(performance.now() - started);
   }
 
   const v4Times: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     const fresh = LyraBundle.loadBinary<WorkItem>(bin);
     fresh.query(sampleQuery);
-    v4Times.push(performance.now() - t);
+    v4Times.push(performance.now() - started);
   }
 
   // Gzipped cold path: gunzip + parse/load + first query.
   const v3GzTimes: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     const inflated = gunzipSync(wireGz);
     const parsed = JSON.parse(inflated.toString('utf-8'));
     const fresh = LyraBundle.load<WorkItem>(parsed);
     fresh.query(sampleQuery);
-    v3GzTimes.push(performance.now() - t);
+    v3GzTimes.push(performance.now() - started);
   }
   const v4GzTimes: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     const inflated = gunzipSync(binGz);
     const fresh = LyraBundle.loadBinary<WorkItem>(inflated);
     fresh.query(sampleQuery);
-    v4GzTimes.push(performance.now() - t);
+    v4GzTimes.push(performance.now() - started);
   }
 
   // Production critical path:
@@ -118,27 +118,27 @@ async function main(): Promise<void> {
   // raw bytes to LyraBundle.loadBinary(). gzip Content-Encoding still applies.
   const parseOnly: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     JSON.parse(wire.toString('utf-8'));
-    parseOnly.push(performance.now() - t);
+    parseOnly.push(performance.now() - started);
   }
   const parsed = JSON.parse(wire.toString('utf-8'));
   const v3PostNet: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     const fresh = LyraBundle.load<WorkItem>(parsed);
     fresh.query(sampleQuery);
-    v3PostNet.push(performance.now() - t);
+    v3PostNet.push(performance.now() - started);
   }
   const v4PostNet: number[] = [];
   for (let i = 0; i < COLD_RUNS; i++) {
-    const t = performance.now();
+    const started = performance.now();
     const fresh = LyraBundle.loadBinary<WorkItem>(bin);
     fresh.query(sampleQuery);
-    v4PostNet.push(performance.now() - t);
+    v4PostNet.push(performance.now() - started);
   }
 
-  const summary = (label: string, samples: number[]): void => {
+  function summary(label: string, samples: number[]): void {
     const meanMs = samples.reduce((acc, value) => acc + value, 0) / samples.length;
     const sorted = samples.slice().sort((firstSample, secondSample) => firstSample - secondSample);
     const median = sorted[Math.floor(sorted.length / 2)];
@@ -171,8 +171,9 @@ async function main(): Promise<void> {
   console.log('  v4.1: arrayBuffer() (no parse) → loadBinary → query');
   summary('  ↳ loadBinary + query', v4PostNet);
 
-  const mean = (samples: number[]): number =>
-    samples.reduce((acc, value) => acc + value, 0) / samples.length;
+  function mean(samples: number[]): number {
+    return samples.reduce((acc, value) => acc + value, 0) / samples.length;
+  }
 
   const v3Critical = mean(parseOnly) + mean(v3PostNet);
   const v4Critical = mean(v4PostNet);
